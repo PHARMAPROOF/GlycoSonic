@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>GlycoSonic Data Collector</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        body { font-family: system-ui; text-align: center; padding: 20px; background: #0f172a; color: white; }
+        button { padding: 15px 30px; font-size: 18px; border-radius: 8px; border: none; font-weight: bold; width: 100%; margin: 10px 0; }
+        .record { background: #ef4444; color: white; cursor: pointer; }
+        .stop { background: #3b82f6; color: white; cursor: pointer; }
+        input { padding: 15px; font-size: 16px; width: 90%; box-sizing: border-box; border-radius: 8px; border: 1px solid #ccc; margin-bottom: 20px; text-align: center;}
+        .card { background: #1e293b; padding: 20px; border-radius: 12px; margin-top: 20px; }
+        .sentences { text-align: left; font-size: 14px; color: #94a3b8; background: #0f172a; padding: 10px; border-radius: 8px; margin-bottom: 15px; }
+    </style>
+</head>
+<body>
+    <h2>🎙️ GlycoSonic Collector</h2>
+    <div class="card">
+        <p style="font-weight: bold; margin-bottom: 5px;">1. Enter Glucose Proxy</p>
+        <p style="font-size: 12px; color: #94a3b8; margin-top: 0;">(e.g., Fasting = 80, Post-meal = 140)</p>
+        <input type="number" id="glucose" placeholder="e.g. 140" value="140">
+        
+        <p style="font-weight: bold;">2. Read these sentences aloud:</p>
+        <div class="sentences">
+            "The blue spot is on the key again."<br>
+            "How hard did he hit him?"<br>
+            "We were away a year ago."<br>
+            "We eat eggs every Easter."<br>
+            "My mama makes lemon jam."<br>
+            "Peter will keep at the peak."<br><br>
+            Say "Aaaaa" for 5s<br>
+            Say "Iiiii" for 5s
+        </div>
+        
+        <button id="btnRecord" class="record" onclick="startRecording()">🎤 Start Recording</button>
+        <button id="btnStop" class="stop" onclick="stopRecording()" style="display:none;">⏹ Stop & Upload</button>
+        
+        <p id="status" style="font-weight: bold; color: #60a5fa;">Ready</p>
+    </div>
+
+    <script>
+        let mediaRecorder;
+        let audioChunks = [];
+
+        async function startRecording() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+                mediaRecorder.ondataavailable = e => { if(e.data.size > 0) audioChunks.push(e.data); };
+                mediaRecorder.onstop = uploadAudio;
+                audioChunks = [];
+                mediaRecorder.start();
+                document.getElementById("btnRecord").style.display = "none";
+                document.getElementById("btnStop").style.display = "block";
+                document.getElementById("status").innerText = "🔴 Recording... Read aloud now.";
+                document.getElementById("status").style.color = "#ef4444";
+            } catch (err) {
+                document.getElementById("status").innerText = "Error: Allow microphone access!";
+            }
+        }
+
+        function stopRecording() {
+            mediaRecorder.stop();
+            mediaRecorder.stream.getTracks().forEach(t => t.stop());
+            document.getElementById("btnStop").style.display = "none";
+            document.getElementById("btnRecord").style.display = "block";
+            document.getElementById("status").innerText = "⏳ Uploading to backend...";
+            document.getElementById("status").style.color = "#fbbf24";
+        }
+
+        async function uploadAudio() {
+            const blob = new Blob(audioChunks, { type: 'audio/webm' });
+            const formData = new FormData();
+            formData.append("file", blob, "sample.wav");
+            formData.append("glucose_reading", document.getElementById("glucose").value);
+
+            try {
+                const res = await fetch("/calibrate", { method: "POST", body: formData });
+                const json = await res.json();
+                if(res.ok) {
+                    document.getElementById("status").innerText = "✅ Success! Saved as " + json.label.toUpperCase();
+                    document.getElementById("status").style.color = "#22c55e";
+                } else {
+                    document.getElementById("status").innerText = "❌ Upload failed: " + json.detail;
+                    document.getElementById("status").style.color = "#ef4444";
+                }
+            } catch(e) {
+                document.getElementById("status").innerText = "❌ Network error: Check if backend is running.";
+                document.getElementById("status").style.color = "#ef4444";
+            }
+        }
+    </script>
+</body>
+</html>
